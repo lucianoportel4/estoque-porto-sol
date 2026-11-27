@@ -55,6 +55,8 @@ td input{padding:6px 8px;width:90px}
 .badge{display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:600}
 .b-ok{background:var(--ok-bg);color:var(--ok)}.b-warn{background:var(--warn-bg);color:var(--warn)}.b-bad{background:var(--bad-bg);color:var(--bad)}
 .empty{color:var(--muted);text-align:center;padding:26px 10px}
+.alert{border-radius:12px;padding:12px 14px;margin:16px 0 0;font-size:14px;background:var(--bad-bg);color:var(--bad);border:1px solid var(--bad)}.alert strong{display:block}.alert ul{margin:6px 0 0;padding-left:20px}
+.legend{margin-top:10px;font-size:12px;color:var(--muted);display:flex;gap:6px 14px;flex-wrap:wrap}
 .total{margin-top:12px;font-size:13px;color:var(--muted)}
 .hide{display:none}
 .msg{font-size:13px;color:var(--muted);margin-top:8px;min-height:18px}
@@ -88,8 +90,10 @@ td input{padding:6px 8px;width:90px}
     <div><label for="v-data">Validade</label><input id="v-data" type="date"></div>
     <button class="btn" id="v-add">Adicionar</button>
   </div></div>
+  <div id="v-alert" class="alert hide" role="alert"></div>
   <div class="bar"><h2>Validades</h2><div class="acts"><button class="btn ghost" id="v-clear">Limpar lista</button><button class="btn sun" id="v-pdf">Gerar PDF</button></div></div>
-  <div class="card scroll"><table><thead><tr><th>Produto</th><th>Validade</th><th>Situação</th><th></th></tr></thead><tbody id="v-body"></tbody></table><div class="total" id="v-total"></div></div>
+  <div class="card scroll"><table><thead><tr><th>Produto</th><th>Validade</th><th>Situação</th><th></th></tr></thead><tbody id="v-body"></tbody></table><div class="total" id="v-total"></div>
+  <div class="legend"><span><span class="badge b-ok">Verde</span> dentro do prazo (mais de 60 dias)</span><span><span class="badge b-warn">Amarelo</span> perto de vencer (31 a 60 dias)</span><span><span class="badge b-bad">Vermelho</span> vence em até 30 dias ou já venceu</span></div></div>
   <div class="msg" id="v-msg"></div>
 </section>
 
@@ -109,10 +113,13 @@ td input{padding:6px 8px;width:90px}
   function fmtDate(iso){var a=iso.split("-");return a[2]+"/"+a[1]+"/"+a[0]}
   function days(iso){var a=iso.split("-"),d=new Date(+a[0],+a[1]-1,+a[2]),t=new Date();t.setHours(0,0,0,0);return Math.round((d-t)/86400000)}
   function status(iso){var n=days(iso);
-    if(n<0)return{t:"Vencido há "+(-n)+(n===-1?" dia":" dias"),c:"b-bad"};
-    if(n===0)return{t:"Vence hoje",c:"b-warn"};
-    if(n<=30)return{t:"Vence em "+n+(n===1?" dia":" dias"),c:"b-warn"};
-    return{t:"Dentro do prazo",c:"b-ok"};}
+    var RED={c:"b-bad",bg:[250,219,216],fg:[179,38,30]},YEL={c:"b-warn",bg:[253,236,200],fg:[154,91,0]},GRN={c:"b-ok",bg:[225,243,233],fg:[31,122,77]};
+    function mk(o,t){return{t:t,c:o.c,bg:o.bg,fg:o.fg}}
+    if(n<0)return mk(RED,"Vencido há "+(-n)+(n===-1?" dia":" dias"));
+    if(n===0)return mk(RED,"Vence hoje");
+    if(n<=30)return mk(RED,"Vence em "+n+(n===1?" dia":" dias"));
+    if(n<=60)return mk(YEL,"Perto de vencer ("+n+" dias)");
+    return mk(GRN,"Dentro do prazo");}
   function el(tag,txt,cls){var e=document.createElement(tag);if(txt!=null)e.textContent=txt;if(cls)e.className=cls;return e}
   function nowStr(){var d=new Date();return d.toLocaleDateString("pt-BR")+" às "+d.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})}
 
@@ -154,6 +161,16 @@ td input{padding:6px 8px;width:90px}
       x.onclick=function(){db.validade=db.validade.filter(function(o){return o.id!==it.id});save();renderValidade()};
       tx.appendChild(x);tr.appendChild(tx);b.appendChild(tr);
     });
+    var al=$("v-alert");al.textContent="";
+    var urg=list.filter(function(i){return days(i.data)<=30});
+    $("t-validade").textContent=urg.length?"Validades ("+urg.length+" em alerta)":"Validades";
+    if(urg.length){
+      al.classList.remove("hide");
+      al.appendChild(el("strong","⚠ Atenção: "+urg.length+(urg.length===1?" produto vence":" produtos vencem")+" em até 30 dias ou já venceram"));
+      var ul=el("ul");
+      urg.forEach(function(i){ul.appendChild(el("li",i.nome+" — "+fmtDate(i.data)+" ("+status(i.data).t+")"))});
+      al.appendChild(ul);
+    }else al.classList.add("hide");
     $("v-total").textContent=db.validade.length+(db.validade.length===1?" item":" itens")+" com validade registrada";
   }
   function renderSug(){
@@ -184,7 +201,7 @@ td input{padding:6px 8px;width:90px}
 
   /* PDF */
   function say(id,t){$(id).textContent=t}
-  function buildPdf(titulo,head,rows,colStyles){
+  function buildPdf(titulo,head,rows,colStyles,hook){
     var J=window.jspdf.jsPDF,doc=new J({unit:"pt",format:"a4"}),w=doc.internal.pageSize.getWidth();
     doc.setFillColor(7,57,90);doc.rect(0,0,w,88,"F");
     doc.setFillColor(251,128,62);doc.rect(0,88,w,4,"F");
@@ -194,7 +211,7 @@ td input{padding:6px 8px;width:90px}
     doc.autoTable({startY:112,head:[head],body:rows,theme:"striped",
       headStyles:{fillColor:[7,57,90],textColor:255,fontStyle:"bold"},
       alternateRowStyles:{fillColor:[246,243,238]},styles:{fontSize:10,cellPadding:6},
-      columnStyles:colStyles||{},margin:{left:40,right:40},
+      columnStyles:colStyles||{},didParseCell:hook||undefined,margin:{left:40,right:40},
       didDrawPage:function(){var h=doc.internal.pageSize.getHeight();doc.setFontSize(8);doc.setTextColor(120);
         doc.text("Hotéis Porto Sol · Florianópolis · (48) 3211-5900",40,h-24);
         doc.text("Página "+doc.internal.getNumberOfPages(),w-40,h-24,{align:"right"});}});
@@ -223,7 +240,9 @@ td input{padding:6px 8px;width:90px}
     if(!window.jspdf){say("v-msg","Biblioteca de PDF não carregou. Recarregue a página.");return}
     var list=db.validade.slice().sort(function(a,c){return a.data<c.data?-1:1});
     var rows=list.map(function(i){return[i.nome,fmtDate(i.data),status(i.data).t]});
-    var doc=buildPdf("Controle de validades",["Produto","Validade","Situação"],rows,{1:{cellWidth:90},2:{cellWidth:150}});
+    var doc=buildPdf("Controle de validades",["Produto","Validade","Situação"],rows,{1:{cellWidth:90},2:{cellWidth:170}},function(d){
+      if(d.section==="body"&&d.column.index===2){var s=status(list[d.row.index].data);d.cell.styles.fillColor=s.bg;d.cell.styles.textColor=s.fg;d.cell.styles.fontStyle="bold"}
+    });
     deliver(doc,"validades-"+stamp()+".pdf","v-msg");
   };
 
