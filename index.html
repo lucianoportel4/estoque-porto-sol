@@ -98,7 +98,7 @@ td .un{margin-left:4px;color:var(--muted)}
     <div class="opts">
       <div><label for="e-qtd">Quantidade</label><input id="e-qtd" type="number" min="0" step="any" placeholder="0"></div>
       <div><label for="e-med">Medida</label><select id="e-med"></select></div>
-      <div><label for="e-pv">Tamanho da embalagem</label><div class="pk"><input id="e-pv" type="number" min="0" step="any" placeholder="Ex.: 5"><select id="e-pu"></select></div></div>
+      <div><label for="e-pv" id="e-pklabel">Tamanho da embalagem</label><div class="pk"><input id="e-pv" type="number" min="0" step="any" placeholder="Ex.: 5"><select id="e-pu"></select></div></div>
     </div>
     <div class="prev" id="e-prev"></div>
     <button class="btn" id="e-add">Adicionar à contagem</button>
@@ -168,7 +168,7 @@ td .un{margin-left:4px;color:var(--muted)}
   }
   /* Tamanho de embalagem lido do nome (ex.: "FARINHA 5KG" -> 5 kg) */
   function parsePack(name,base){
-    if(base==="U")return null;
+    if(base==="U"){var mu=/(?:CX|PCT|PC|FD|C\/)\s*(\d+)\s*UN\b/i.exec(name);return(mu&&+mu[1]>1)?{v:+mu[1],u:"un"}:null}
     var re=/(\d+(?:[.,]\d+)?)\s*(KGS?|GRS?|G|LTS?|L|ML)\b/gi,m,last=null;
     while((m=re.exec(name)))last=m;
     if(!last)return null;
@@ -236,7 +236,7 @@ td .un{margin-left:4px;color:var(--muted)}
   function fillMed(keep){
     var p=curE();medEl.textContent="";if(!p)return;
     var pv=parseFloat(pvEl.value),opts=[];
-    if(pv>0)opts.push(["pack","embalagem(ns) de "+fmt(pv)+" "+puEl.value]);
+    if(pv>0)opts.push(["pack",p.base==="U"?"caixa(s) com "+fmt(pv)+" un":"embalagem(ns) de "+fmt(pv)+" "+puEl.value]);
     opts.push(["base",p.base==="K"?"kg (quilos)":p.base==="L"?"L (litros)":"unidade(s)"]);
     if(p.base==="K")opts.push(["small","g (gramas)"]);
     if(p.base==="L")opts.push(["small","mL (mililitros)"]);
@@ -248,7 +248,7 @@ td .un{margin-left:4px;color:var(--muted)}
     var p=curE(),q=parseFloat(qEl.value);
     if(!p||isNaN(q)||q<0)return null;
     var m=medEl.value,pv=parseFloat(pvEl.value);
-    if(m==="pack"&&pv>0)return{total:rnd(q*pv*FAC[puEl.value]),detail:fmt(q)+" × "+fmt(pv)+" "+puEl.value};
+    if(m==="pack"&&pv>0)return{total:rnd(q*pv*FAC[puEl.value]),detail:p.base==="U"?fmt(q)+" cx × "+fmt(pv)+" un":fmt(q)+" × "+fmt(pv)+" "+puEl.value};
     if(m==="small")return{total:rnd(q*0.001),detail:fmt(q)+" "+(p.base==="K"?"g":"mL")};
     return{total:rnd(q),detail:""};
   }
@@ -259,6 +259,7 @@ td .un{margin-left:4px;color:var(--muted)}
   function refE(){
     var p=curE();
     $("e-cuwrap").classList.toggle("hide",!(p&&p.custom));
+    $("e-pklabel").textContent=(p&&p.base==="U")?"Quantidade por caixa":"Tamanho da embalagem";
     if(!p){$("e-info").textContent="";lastId=null;pvEl.value="";fillPU("K");medEl.textContent="";prevE();return}
     $("e-info").textContent=p.custom?"Produto fora da lista: escolha a unidade de controle acima.":"Cód. "+p.code+" · controlado em "+UW[p.base];
     var id=keyOf(p)+"|"+p.base;
@@ -384,11 +385,12 @@ td .un{margin-left:4px;color:var(--muted)}
       try{doc.save(filename);say(msgId,"PDF gerado.")}catch(e){say(msgId,"Não foi possível gerar o PDF neste ambiente.")}
     }
   }
+  function alfa(a,b){return a.nome.localeCompare(b.nome,"pt-BR",{sensitivity:"base",numeric:true})}
   function stamp(){var d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")}
   $("e-pdf").onclick=function(){
     if(!db.estoque.length){say("e-msg","Adicione ao menos um produto para gerar o PDF.");return}
     if(!window.jspdf){say("e-msg","Biblioteca de PDF não carregou. Recarregue a página.");return}
-    var rows=db.estoque.map(function(i){
+    var rows=db.estoque.slice().sort(alfa).map(function(i){
       var u=i.base?UL[i.base]:"",det=(i.det||[]).join(" + "),q=fmt(i.qtd)+" "+u;
       return[i.code||"-",i.nome,q.trim(),det&&det!==q?det:""];
     });
@@ -398,7 +400,7 @@ td .un{margin-left:4px;color:var(--muted)}
   $("v-pdf").onclick=function(){
     if(!db.validade.length){say("v-msg","Adicione ao menos um produto para gerar o PDF.");return}
     if(!window.jspdf){say("v-msg","Biblioteca de PDF não carregou. Recarregue a página.");return}
-    var list=db.validade.slice().sort(function(a,c){return a.data<c.data?-1:1});
+    var list=db.validade.slice().sort(function(a,c){return alfa(a,c)||(a.data<c.data?-1:1)});
     var rows=list.map(function(i){return[i.code||"-",i.nome,fmtDate(i.data),status(i.data).t]});
     var doc=buildPdf("Controle de validades",["Código","Produto","Validade","Situação"],rows,{0:{cellWidth:55},2:{cellWidth:75},3:{cellWidth:150}},function(d){
       if(d.section==="body"&&d.column.index===3){var s=status(list[d.row.index].data);d.cell.styles.fillColor=s.bg;d.cell.styles.textColor=s.fg;d.cell.styles.fontStyle="bold"}
